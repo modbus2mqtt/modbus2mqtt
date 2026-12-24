@@ -55,6 +55,11 @@ jobs:
       - name: Install system dependencies (nginx, mosquitto, jq)
         if: needs.check-changes.outputs.code == 'true'
         run: sudo apt-get update && sudo apt-get install -y nginx mosquitto mosquitto-clients jq
+      # Ubuntu 26.04 confines mosquitto to /etc/mosquitto, but the E2E servers keep its config in a temp dir.
+      - name: Unload mosquitto AppArmor profile
+        if: needs.check-changes.outputs.code == 'true'
+        run: |
+          if [ -e /etc/apparmor.d/mosquitto ]; then sudo apparmor_parser -R /etc/apparmor.d/mosquitto; fi
       - name: Install Node dependencies
         if: needs.check-changes.outputs.code == 'true'
         run: |
