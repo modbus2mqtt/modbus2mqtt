@@ -168,7 +168,6 @@ export class MqttConnector {
           })
         })
         this.client.on('connect', this.onConnect.bind(this, this.client))
-        this.client.on('reconnect', this.onConnect.bind(this, this.client))
       } else {
         this.handleErrors(new Error('mqtt server url is not defined'))
       }
@@ -176,8 +175,10 @@ export class MqttConnector {
 
     if (this.client != undefined) {
       if (this.equalConnectionData(this.client, mqttConnect)) {
-        if (!this.client.connected) conn()
-        else this.executeActions(this.client)
+        if (this.client.connected) this.executeActions(this.client)
+        // While the client is still connecting, the callbacks stay queued until its 'connect' event. Calling
+        // reconnect here would open a competing connection, and the subscriptions sent meanwhile get lost.
+        else if (this.client.disconnecting || this.client.disconnected) conn()
       } else {
         // reconnect with new connection date
         this.client.end(() => {
