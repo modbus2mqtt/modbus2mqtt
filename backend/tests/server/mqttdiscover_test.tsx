@@ -265,6 +265,82 @@ test('onCommandTopic', () => {
   expect(rc).toBe('Modbus [3]')
 })
 
+test('overlapping slave ids match 0s10 without matching 0s1', () => {
+  const conn = new MqttConnector()
+  const sub = new MqttSubscriptions(conn)
+  const s1 = new Slave(0, { slaveid: 1 }, 'm2m')
+  const s10 = new Slave(0, { slaveid: 10 }, 'm2m')
+  sub['subscribedSlaves'].push(s1)
+  sub['subscribedSlaves'].push(s10)
+
+  const match = sub.getSlave('m2m/0s10/e1/set/modbusValues')
+  expect(match).toBeDefined()
+  expect(match!.getBaseTopic()).toBe('m2m/0s10')
+})
+
+test.each([
+  ['overlapping slave ids', { slaveid: 1 }, { slaveid: 10 }],
+  ['nested root topics', { slaveid: 1, rootTopic: 'meters' }, { slaveid: 2, rootTopic: 'meters/child' }],
+  ['nested root topics, child first', { slaveid: 2, rootTopic: 'meters/child' }, { slaveid: 1, rootTopic: 'meters' }],
+])('messages are routed to the addressed slave: %s', async (_name, first: Islave, second: Islave) => {
+  const sub = new MqttSubscriptions(new MqttConnector())
+  const slaves = [new Slave(0, first, 'm2m'), new Slave(0, second, 'm2m')]
+  sub['subscribedSlaves'].push(...slaves)
+  const publishState = vi.spyOn(sub as any, 'publishState').mockResolvedValue(undefined)
+  const sendEntityCommand = vi.spyOn(sub as any, 'sendEntityCommandWithPublish').mockResolvedValue(undefined)
+
+  for (const slave of slaves) {
+    expect(sub.getSlave(slave.getStateTopic())).toBe(slave)
+
+    await sub['onMqttMessage'](slave.getTriggerPollTopic(), Buffer.from(' '))
+    expect(publishState).toHaveBeenLastCalledWith(slave)
+
+    const topic = slave.getBaseTopic() + '/e1/set/modbusValues'
+    await sub['onMqttMessage'](topic, Buffer.from('[3]'))
+    expect(sendEntityCommand).toHaveBeenLastCalledWith(slave, topic, '[3]')
+    sendEntityCommand.mockClear()
+    sub.onMqttCommandMessage(topic, Buffer.from('[3]'))
+    expect(sendEntityCommand).toHaveBeenLastCalledWith(slave, topic, '[3]')
+  }
+})
+
+// Runs onUpdateSlave for each slave in turn and returns the topics the broker holds subscriptions for afterwards.
+async function subscriptionsAfterUpdates(...slaves: Islave[]): Promise<string[]> {
+  const topics = new Set<string>()
+  const client = {
+    subscribe: (topic: string) => topics.add(topic),
+    unsubscribe: (topic: string) => topics.delete(topic),
+    publish: () => {},
+  }
+  const conn = new MqttConnector()
+  conn.getMqttClient = (callback) => callback(client as any as MqttClient)
+  const sub = new MqttSubscriptions(conn)
+  vi.spyOn(sub, 'publishState').mockResolvedValue(undefined as any)
+  // Keep this instance away from the ConfigBus events of the other tests
+  const addListener = vi.spyOn(ConfigBus, 'addListener').mockImplementation(() => {})
+  const disc = new MqttDiscover(conn, sub)
+  addListener.mockRestore()
+  for (const s of slaves) await disc['onUpdateSlave'](new Slave(0, s, 'm2m'))
+  return [...topics].sort()
+}
+
+function slaveWithSelect(entity: ImodbusEntity, rootTopic?: string): Islave {
+  return { slaveid: 10, specificationid: 'deye', specification: { ...spec, entities: [entity] } as any, rootTopic }
+}
+
+test('changing the root topic moves the subscriptions of an existing slave', async () => {
+  const topics = await subscriptionsAfterUpdates(
+    slaveWithSelect(selectTestWritable),
+    slaveWithSelect(selectTestWritable, 'heatpump')
+  )
+  expect(topics).toEqual(['m2m/heatpump/+/set/#', 'm2m/heatpump/set/', 'm2m/heatpump/triggerPoll/'])
+})
+
+test('an existing slave is subscribed to its command topics when it gets a writable entity', async () => {
+  const topics = await subscriptionsAfterUpdates(slaveWithSelect(selectTest), slaveWithSelect(selectTestWritable))
+  expect(topics).toEqual(['m2m/0s10/+/set/#', 'm2m/0s10/set/', 'm2m/0s10/triggerPoll/'])
+})
+
 test('onMessage TriggerPollTopic from this app', async () => {
   expect(msub1['subscribedSlaves'].length).toBeGreaterThan(3)
   const conn = new MqttConnector()

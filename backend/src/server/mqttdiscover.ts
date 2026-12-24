@@ -354,9 +354,8 @@ export class MqttDiscover {
 
   private onUpdateSlave(slave: Slave): Promise<void> {
     return new Promise<void>((resolve, reject) => {
-      let newSlave: boolean = false
       const oldSlave = this.subscriptions.getSubscribedSlave(slave)
-      if (oldSlave == undefined) newSlave = this.subscriptions.addSubscribedSlave(slave)
+      if (oldSlave == undefined) this.subscriptions.addSubscribedSlave(slave)
 
       const tAndPs = this.generateDiscoveryEntities(slave)
       if (tAndPs.length == 0) {
@@ -370,6 +369,10 @@ export class MqttDiscover {
         this.subscriptions.updateSubscribedSlave(oldSlave, slave)
 
       this.connector.getMqttClient((mqttClient) => {
+        // Subscribe before publishing discovery. An update may change the topics (root topic) or add the
+        // first writable entity, so an existing slave needs its subscriptions refreshed too.
+        if (oldSlave && oldSlave.getBaseTopic() != slave.getBaseTopic()) this.subscriptions.unsubscribeSlave(mqttClient, oldSlave)
+        this.subscriptions.subscribeSlave(mqttClient, slave)
         log.log(LogLevelEnum.info, 'Publish Discovery: length:' + tAndPs.length)
         tAndPs.forEach((tAndP) => {
           mqttClient.publish(tAndP.topic, tAndP.payload, retain)
@@ -378,7 +381,6 @@ export class MqttDiscover {
           } else {
             this.lastDiscoveryPayloads.set(tAndP.topic, tAndP.payload.toString())
           }
-          if (newSlave) this.subscriptions.resubscribe(mqttClient)
         })
       })
 
