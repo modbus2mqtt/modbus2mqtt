@@ -237,18 +237,10 @@ export class MqttSubscriptions {
     if (idx >= 0) {
       this.subscribedSlaves.splice(idx, 1)
     }
-    const fct = (mqttClient: MqttClient) => {
-      mqttClient.unsubscribe(slave.getTriggerPollTopic())
-      const cmdTopic = slave.getCommandTopic()
-      if (cmdTopic) {
-        mqttClient.unsubscribe(cmdTopic)
-        mqttClient.unsubscribe(slave.getEntityCommandTopicFilter())
-      }
-    }
-    if (mqttClient) fct(mqttClient)
+    if (mqttClient) this.unsubscribeSlave(mqttClient, slave)
     else
       MqttConnector.getInstance().getMqttClient((mqttClient) => {
-        fct(mqttClient)
+        this.unsubscribeSlave(mqttClient, slave)
       })
   }
 
@@ -302,14 +294,25 @@ export class MqttSubscriptions {
   }
 
   resubscribe(mqttClient: MqttClient): void {
-    this.subscribedSlaves.forEach((slave) => {
-      const options = { qos: MqttDiscover.generateQos(slave, slave.getSpecification()) }
-      mqttClient.subscribe(slave.getTriggerPollTopic(), options)
-      const cmdTopic = slave.getCommandTopic()
-      if (cmdTopic) {
-        mqttClient.subscribe(cmdTopic, options)
-        mqttClient.subscribe(slave.getEntityCommandTopicFilter(), options)
-      }
-    })
+    this.subscribedSlaves.forEach((slave) => this.subscribeSlave(mqttClient, slave))
+  }
+
+  subscribeSlave(mqttClient: MqttClient, slave: Slave): void {
+    const options = { qos: MqttDiscover.generateQos(slave, slave.getSpecification()) }
+    mqttClient.subscribe(slave.getTriggerPollTopic(), options)
+    const cmdTopic = slave.getCommandTopic()
+    if (cmdTopic) {
+      mqttClient.subscribe(cmdTopic, options)
+      mqttClient.subscribe(slave.getEntityCommandTopicFilter(), options)
+    }
+  }
+
+  unsubscribeSlave(mqttClient: MqttClient, slave: Slave): void {
+    mqttClient.unsubscribe(slave.getTriggerPollTopic())
+    const cmdTopic = slave.getCommandTopic()
+    if (cmdTopic) {
+      mqttClient.unsubscribe(cmdTopic)
+      mqttClient.unsubscribe(slave.getEntityCommandTopicFilter())
+    }
   }
 }

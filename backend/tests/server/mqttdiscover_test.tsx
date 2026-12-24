@@ -304,6 +304,43 @@ test.each([
   }
 })
 
+// Runs onUpdateSlave for each slave in turn and returns the topics the broker holds subscriptions for afterwards.
+async function subscriptionsAfterUpdates(...slaves: Islave[]): Promise<string[]> {
+  const topics = new Set<string>()
+  const client = {
+    subscribe: (topic: string) => topics.add(topic),
+    unsubscribe: (topic: string) => topics.delete(topic),
+    publish: () => {},
+  }
+  const conn = new MqttConnector()
+  conn.getMqttClient = (callback) => callback(client as any as MqttClient)
+  const sub = new MqttSubscriptions(conn)
+  vi.spyOn(sub, 'publishState').mockResolvedValue(undefined as any)
+  // Keep this instance away from the ConfigBus events of the other tests
+  const addListener = vi.spyOn(ConfigBus, 'addListener').mockImplementation(() => {})
+  const disc = new MqttDiscover(conn, sub)
+  addListener.mockRestore()
+  for (const s of slaves) await disc['onUpdateSlave'](new Slave(0, s, 'm2m'))
+  return [...topics].sort()
+}
+
+function slaveWithSelect(entity: ImodbusEntity, rootTopic?: string): Islave {
+  return { slaveid: 10, specificationid: 'deye', specification: { ...spec, entities: [entity] } as any, rootTopic }
+}
+
+test('changing the root topic moves the subscriptions of an existing slave', async () => {
+  const topics = await subscriptionsAfterUpdates(
+    slaveWithSelect(selectTestWritable),
+    slaveWithSelect(selectTestWritable, 'heatpump')
+  )
+  expect(topics).toEqual(['m2m/heatpump/+/set/#', 'm2m/heatpump/set/', 'm2m/heatpump/triggerPoll/'])
+})
+
+test('an existing slave is subscribed to its command topics when it gets a writable entity', async () => {
+  const topics = await subscriptionsAfterUpdates(slaveWithSelect(selectTest), slaveWithSelect(selectTestWritable))
+  expect(topics).toEqual(['m2m/0s10/+/set/#', 'm2m/0s10/set/', 'm2m/0s10/triggerPoll/'])
+})
+
 test('onMessage TriggerPollTopic from this app', async () => {
   expect(msub1['subscribedSlaves'].length).toBeGreaterThan(3)
   const conn = new MqttConnector()
