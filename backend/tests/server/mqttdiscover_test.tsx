@@ -265,6 +265,19 @@ test('onCommandTopic', () => {
   expect(rc).toBe('Modbus [3]')
 })
 
+test('overlapping slave ids match 0s10 without matching 0s1', () => {
+  const conn = new MqttConnector()
+  const sub = new MqttSubscriptions(conn)
+  const s1 = new Slave(0, { slaveid: 1 }, 'm2m')
+  const s10 = new Slave(0, { slaveid: 10 }, 'm2m')
+  sub['subscribedSlaves'].push(s1)
+  sub['subscribedSlaves'].push(s10)
+
+  const match = sub.getSlave('m2m/0s10/e1/set/modbusValues')
+  expect(match).toBeDefined()
+  expect(match!.getBaseTopic()).toBe('m2m/0s10')
+})
+
 test('onMessage TriggerPollTopic from this app', async () => {
   expect(msub1['subscribedSlaves'].length).toBeGreaterThan(3)
   const conn = new MqttConnector()
