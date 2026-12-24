@@ -81,7 +81,7 @@
     "@angular/cli": "^20.3.8",
     "@babel/preset-typescript": "^7.27.1",
     "@opengovsg/credits-generator": "^1.0.7",
-    "@playwright/test": "^1.58.2",
+    "@playwright/test": "^1.66.1",
     "@types/adm-zip": "^0.5.5",
     "@types/debug": "^4.1.12",
     "@types/express": "^5.0.0",
