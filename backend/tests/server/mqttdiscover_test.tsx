@@ -278,6 +278,32 @@ test('overlapping slave ids match 0s10 without matching 0s1', () => {
   expect(match!.getBaseTopic()).toBe('m2m/0s10')
 })
 
+test.each([
+  ['overlapping slave ids', { slaveid: 1 }, { slaveid: 10 }],
+  ['nested root topics', { slaveid: 1, rootTopic: 'meters' }, { slaveid: 2, rootTopic: 'meters/child' }],
+  ['nested root topics, child first', { slaveid: 2, rootTopic: 'meters/child' }, { slaveid: 1, rootTopic: 'meters' }],
+])('messages are routed to the addressed slave: %s', async (_name, first: Islave, second: Islave) => {
+  const sub = new MqttSubscriptions(new MqttConnector())
+  const slaves = [new Slave(0, first, 'm2m'), new Slave(0, second, 'm2m')]
+  sub['subscribedSlaves'].push(...slaves)
+  const publishState = vi.spyOn(sub as any, 'publishState').mockResolvedValue(undefined)
+  const sendEntityCommand = vi.spyOn(sub as any, 'sendEntityCommandWithPublish').mockResolvedValue(undefined)
+
+  for (const slave of slaves) {
+    expect(sub.getSlave(slave.getStateTopic())).toBe(slave)
+
+    await sub['onMqttMessage'](slave.getTriggerPollTopic(), Buffer.from(' '))
+    expect(publishState).toHaveBeenLastCalledWith(slave)
+
+    const topic = slave.getBaseTopic() + '/e1/set/modbusValues'
+    await sub['onMqttMessage'](topic, Buffer.from('[3]'))
+    expect(sendEntityCommand).toHaveBeenLastCalledWith(slave, topic, '[3]')
+    sendEntityCommand.mockClear()
+    sub.onMqttCommandMessage(topic, Buffer.from('[3]'))
+    expect(sendEntityCommand).toHaveBeenLastCalledWith(slave, topic, '[3]')
+  }
+})
+
 test('onMessage TriggerPollTopic from this app', async () => {
   expect(msub1['subscribedSlaves'].length).toBeGreaterThan(3)
   const conn = new MqttConnector()

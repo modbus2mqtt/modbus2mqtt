@@ -46,7 +46,13 @@ export class MqttSubscriptions {
   }
 
   getSlave(topic: string): Slave | undefined {
-    return this.subscribedSlaves.find((value) => this.isTopicForSlave(value, topic))
+    // Root topics may be nested (meters, meters/child), so the longest base topic wins.
+    return this.subscribedSlaves
+      .filter((value) => this.isTopicForSlave(value, topic))
+      .reduce<Slave | undefined>(
+        (best, value) => (best && best.getBaseTopic().length >= value.getBaseTopic().length ? best : value),
+        undefined
+      )
   }
 
   private sendCommandModbus(slave: Slave, entity: Ientity, modbus: boolean, payload: string): Promise<void> {
@@ -253,14 +259,14 @@ export class MqttSubscriptions {
   private async onMqttMessage(topic: string, payload: Buffer): Promise<void> {
     if (!topic) return
     debug('onMqttMessage: ' + topic)
-    const s = this.subscribedSlaves.find((s) => this.isTopicForSlave(s, topic))
+    const s = this.getSlave(topic)
     if (!s) return
     if (s.getTriggerPollTopic() == topic) {
       debug('Triggering Poll')
       await this.publishState(s)
     } else if (payload != undefined && payload != null) {
       if (topic == s.getCommandTopic()) await this.sendCommand(s, payload.toString('utf-8'))
-      else if (this.isTopicForSlave(s, topic) && topic.indexOf('/set/') != -1) {
+      else if (topic.indexOf('/set/') != -1) {
         await this.sendEntityCommandWithPublish(s, topic, payload.toString('utf-8'))
       }
     }
@@ -268,7 +274,7 @@ export class MqttSubscriptions {
 
   // Expose command handling for tests invoking this method dynamically
   public onMqttCommandMessage(topic: string, payload: Buffer): string {
-    const s = this.subscribedSlaves.find((s) => this.isTopicForSlave(s, topic))
+    const s = this.getSlave(topic)
     // Handle reversed format: m2m/set/<base>/<entity>/modbusValues
     if (!s && topic.includes('/set/')) {
       const parts = topic.split('/')
@@ -287,7 +293,7 @@ export class MqttSubscriptions {
       if (topic == s.getCommandTopic()) {
         void this.sendCommand(s, payload.toString('utf-8'))
         return 'Modbus ' + payload.toString('utf-8')
-      } else if (this.isTopicForSlave(s, topic) && topic.indexOf('/set/') != -1) {
+      } else if (topic.indexOf('/set/') != -1) {
         void this.sendEntityCommandWithPublish(s, topic, payload.toString('utf-8'))
         if (topic.endsWith('/modbusValues')) return 'Modbus ' + payload.toString('utf-8')
       }
